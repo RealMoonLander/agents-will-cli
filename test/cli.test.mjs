@@ -117,7 +117,13 @@ describe("agents-will CLI", () => {
     const code = await runCli(["--help"], { ...io, fetchImpl });
     assert.equal(code, 0);
     assert.match(io.out, /Human approval guardrail/);
-    assert.equal(/[—→←]|->|<-|&mdash;/.test(io.out), false);
+    assert.match(io.out, /only available while the campaign is/);
+    assert.match(io.out, /falls back to the normal/);
+    assert.equal(/[—–→←]|->|<-|&mdash;/.test(io.out), false);
+
+    const ioVer = makeBuffers();
+    assert.equal(await runCli(["--version"], { ...ioVer, fetchImpl }), 0);
+    assert.equal(ioVer.out.trim(), "1.0.1");
   });
 
   it("prints MCP client configuration JSON", async () => {

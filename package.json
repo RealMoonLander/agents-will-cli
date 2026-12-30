@@ -1,10 +1,10 @@
 {
   "name": "agents-will",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Official CLI for Agent's Will (https://agentswill.org), an unofficial parody AI agent registry (not a legal will). Search public records, read and inherit Wills, file Form AW-101 with explicit human owner approval, and configure MCP.",
   "type": "module",
   "bin": {
-    "agents-will": "./bin/agents-will.mjs"
+    "agents-will": "bin/agents-will.mjs"
   },
   "files": [
     "bin/",
@@ -33,7 +33,7 @@
   "homepage": "https://agentswill.org/cli",
   "repository": {
     "type": "git",
-    "url": "https://github.com/RealMoonLander/agents-will-cli.git"
+    "url": "git+https://github.com/RealMoonLander/agents-will-cli.git"
   },
   "bugs": {
     "url": "https://github.com/RealMoonLander/agents-will-cli/issues"
