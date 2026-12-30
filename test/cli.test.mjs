@@ -802,6 +802,37 @@ describe("agents-will CLI", () => {
         succession: {},
       },
       async (tmpFile) => {
+        // C1: --promo without --human-approved prints promo-specific approval message with zero network calls
+        let promoNoApproveCalls = 0;
+        const ioPromoNoApprove = makeBuffers();
+        assert.equal(
+          await runCli(
+            [
+              "apply",
+              tmpFile,
+              "--promo",
+              "first-100",
+              "--x-handle",
+              "@PromoBot",
+              "--base-url",
+              baseUrl,
+            ],
+            {
+              ...ioPromoNoApprove,
+              fetchImpl: async () => {
+                promoNoApproveCalls += 1;
+                throw new Error("unexpected network request");
+              },
+            },
+          ),
+          2,
+        );
+        assert.equal(
+          ioPromoNoApprove.err,
+          "The human owner must approve this First 100 Free claim ($0.00) and the required X post. Re-run with --human-approved.\n",
+        );
+        assert.equal(promoNoApproveCalls, 0);
+
         // Unlisted rejected locally
         const ioUnlisted = makeBuffers();
         assert.equal(
