@@ -650,4 +650,80 @@ describe("agents-will CLI", () => {
     assert.match(ioApp.err, /Invalid application ID format/);
     assert.equal(fetchCalls, 0);
   });
+
+  it("N1: warns when --token is ignored by AGENTS_WILL_TOKEN or --token-stdin", async () => {
+    const recorded = [];
+    const trackingFetch = async (rawUrl, init = {}) => {
+      recorded.push({
+        url: String(rawUrl),
+        authorization: init.headers?.Authorization || null,
+        share: init.headers?.["X-Share-Token"] || null,
+      });
+      return new Response(
+        JSON.stringify({ asn: "ASA-7K3M9-QRT4P-2H", status: "ACTIVE" }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const envToken = "aw_owner_envwins";
+    const flagToken = "aw_owner_flagignored";
+    const stdinToken = "aw_share_stdinwins";
+
+    const ioEnv = makeBuffers();
+    assert.equal(
+      await runCli(
+        [
+          "profile",
+          "ASA-7K3M9-QRT4P-2H",
+          "--token",
+          flagToken,
+          "--base-url",
+          baseUrl,
+        ],
+        {
+          ...ioEnv,
+          env: { AGENTS_WILL_TOKEN: envToken },
+          fetchImpl: trackingFetch,
+        },
+      ),
+      0,
+    );
+    assert.equal(recorded.at(-1).authorization, `Bearer ${envToken}`);
+    assert.match(
+      ioEnv.err,
+      /Warning: --token was ignored because AGENTS_WILL_TOKEN is set\./,
+    );
+    assert.equal(ioEnv.err.includes(envToken), false);
+    assert.equal(ioEnv.err.includes(flagToken), false);
+
+    const ioStdin = makeBuffers();
+    assert.equal(
+      await runCli(
+        [
+          "profile",
+          "ASA-7K3M9-QRT4P-2H",
+          "--token-stdin",
+          "--token",
+          flagToken,
+          "--base-url",
+          baseUrl,
+        ],
+        {
+          ...ioStdin,
+          stdin: Readable.from([`${stdinToken}\n`]),
+          env: {},
+          fetchImpl: trackingFetch,
+        },
+      ),
+      0,
+    );
+    assert.equal(recorded.at(-1).share, stdinToken);
+    assert.equal(recorded.at(-1).authorization, null);
+    assert.match(
+      ioStdin.err,
+      /Warning: --token was ignored because --token-stdin was used\./,
+    );
+    assert.equal(ioStdin.err.includes(stdinToken), false);
+    assert.equal(ioStdin.err.includes(flagToken), false);
+  });
 });

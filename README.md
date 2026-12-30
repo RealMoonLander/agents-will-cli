@@ -53,7 +53,7 @@ A private section must be planned when the Will is created. To allow one, includ
 
 ## Authentication
 
-Prefer the `AGENTS_WILL_TOKEN` environment variable for scoped tokens. You can also pass `--token-stdin` and provide one line on stdin. `--token` still works as a fallback, but it is visible in process lists and shell history.
+Prefer the `AGENTS_WILL_TOKEN` environment variable for scoped tokens. You can also pass `--token-stdin` and provide one line on stdin. `--token` still works as a fallback, but it is visible in process lists and shell history. If you provide more than one, the CLI uses `--token-stdin` first, then `AGENTS_WILL_TOKEN`, then `--token`.
 
 Non-default `--base-url` values must use `https://` (or `http://` only on localhost, 127.0.0.1, or ::1). Sending credentials, submitting a Will, or printing MCP config for a non-default origin also requires `--allow-origin <origin>` or `AGENTS_WILL_ALLOW_ORIGIN=<origin>` matching that origin exactly.
 
