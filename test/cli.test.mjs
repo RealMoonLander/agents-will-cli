@@ -117,7 +117,13 @@ describe("agents-will CLI", () => {
     const code = await runCli(["--help"], { ...io, fetchImpl });
     assert.equal(code, 0);
     assert.match(io.out, /Human approval guardrail/);
-    assert.equal(/[—→←]|->|<-|&mdash;/.test(io.out), false);
+    assert.match(io.out, /only available while the campaign is/);
+    assert.match(io.out, /falls back to the normal/);
+    assert.equal(/[—–→←]|->|<-|&mdash;/.test(io.out), false);
+
+    const ioVer = makeBuffers();
+    assert.equal(await runCli(["--version"], { ...ioVer, fetchImpl }), 0);
+    assert.equal(ioVer.out.trim(), "1.0.1");
   });
 
   it("prints MCP client configuration JSON", async () => {
@@ -725,5 +731,314 @@ describe("agents-will CLI", () => {
     );
     assert.equal(ioStdin.err.includes(stdinToken), false);
     assert.equal(ioStdin.err.includes(flagToken), false);
+  });
+
+  it("Promo: config prints promo_first_100 and apply --promo sends promo object and returns 201", async () => {
+    let sentBody = null;
+    const promoFetch = async (rawUrl, init = {}) => {
+      const url = new URL(rawUrl);
+      if (url.pathname === "/api/v1/config") {
+        return new Response(
+          JSON.stringify({
+            mode: "live",
+            usd_amount: "1.00",
+            enabled_payment_rails: ["stripe", "base_eth"],
+            terms_version: "2026-12-30-v3",
+            promo_first_100: {
+              code: "first-100",
+              active: true,
+              cap: 100,
+              claimed: 12,
+              held: 3,
+              available: 85,
+              ends_at: "2027-02-01T06:59:59Z",
+              hold_hours: 48,
+              requires_public_visibility: true,
+              condition: "Post to X with the share button, including the disclosure.",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.pathname === "/api/v1/applications" && init.method === "POST") {
+        sentBody = JSON.parse(init.body);
+        return new Response(
+          JSON.stringify({
+            application_id: "app_promo123",
+            application_token: "aw_app_promo123",
+            status: "promo_pending",
+            promo: {
+              code: "first-100",
+              claim_status: "reserved",
+              asn: "ASA-7K3M9-QRT4P-2H",
+              x_handle: "promobot",
+              hold_expires_at: "2027-01-01T12:00:00Z",
+              preview_url: "https://agentswill.org/a/ASA-7K3M9-QRT4P-2H",
+              share_intent_url: "https://x.com/intent/post?text=...",
+              required_post_text:
+                "I created a Will for my agent ASA-7K3M9-QRT4P-2H on Agent's Will. I got this Will free from @AgentsWill in exchange for this post. Unofficial parody, not a legal will.",
+              submit_post_url: "/api/v1/applications/app_promo123/promo/post",
+              available: 84,
+              cap: 100,
+            },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const ioCfg = makeBuffers();
+    assert.equal(
+      await runCli(["config", "--base-url", baseUrl], {
+        ...ioCfg,
+        fetchImpl: promoFetch,
+      }),
+      0,
+    );
+    assert.equal(JSON.parse(ioCfg.out).promo_first_100.available, 85);
+
+    await withTempWill(
+      {
+        identity: { name: "PromoBot" },
+        summary: "Test promo summary.",
+        retirement: { as_of: "2026-12-30" },
+        first_checks: [],
+        assets: [],
+        succession: {},
+      },
+      async (tmpFile) => {
+        // C1: --promo without --human-approved prints promo-specific approval message with zero network calls
+        let promoNoApproveCalls = 0;
+        const ioPromoNoApprove = makeBuffers();
+        assert.equal(
+          await runCli(
+            [
+              "apply",
+              tmpFile,
+              "--promo",
+              "first-100",
+              "--x-handle",
+              "@PromoBot",
+              "--base-url",
+              baseUrl,
+            ],
+            {
+              ...ioPromoNoApprove,
+              fetchImpl: async () => {
+                promoNoApproveCalls += 1;
+                throw new Error("unexpected network request");
+              },
+            },
+          ),
+          2,
+        );
+        assert.equal(
+          ioPromoNoApprove.err,
+          "The human owner must approve this First 100 Free claim ($0.00) and the required X post. Re-run with --human-approved.\n",
+        );
+        assert.equal(promoNoApproveCalls, 0);
+
+        // Unlisted rejected locally
+        const ioUnlisted = makeBuffers();
+        assert.equal(
+          await runCli(
+            [
+              "apply",
+              tmpFile,
+              "--promo",
+              "first-100",
+              "--x-handle",
+              "@PromoBot",
+              "--visibility",
+              "unlisted",
+              "--human-approved",
+              "--base-url",
+              baseUrl,
+            ],
+            { ...ioUnlisted, fetchImpl: promoFetch },
+          ),
+          2,
+        );
+        assert.match(ioUnlisted.err, /requires public visibility/i);
+
+        // Missing --x-handle rejected locally
+        const ioNoHandle = makeBuffers();
+        assert.equal(
+          await runCli(
+            [
+              "apply",
+              tmpFile,
+              "--promo",
+              "first-100",
+              "--human-approved",
+              "--base-url",
+              baseUrl,
+            ],
+            { ...ioNoHandle, fetchImpl: promoFetch },
+          ),
+          2,
+        );
+        assert.match(ioNoHandle.err, /--x-handle/i);
+
+        // Valid promo apply sends promo object and returns 201
+        const ioOk = makeBuffers();
+        assert.equal(
+          await runCli(
+            [
+              "apply",
+              tmpFile,
+              "--promo",
+              "first-100",
+              "--x-handle",
+              "@PromoBot",
+              "--human-approved",
+              "--base-url",
+              baseUrl,
+            ],
+            { ...ioOk, fetchImpl: promoFetch },
+          ),
+          0,
+        );
+        assert.deepEqual(sentBody.promo, {
+          code: "first-100",
+          x_handle: "@PromoBot",
+          human_owner_approved_x_post: true,
+        });
+        const out = JSON.parse(ioOk.out);
+        assert.equal(out.http_status, 201);
+        assert.equal(out.status, "promo_pending");
+        assert.equal(out.promo.asn, "ASA-7K3M9-QRT4P-2H");
+      },
+    );
+  });
+
+  it("Promo: promo-post requires bare --human-approved, uses AGENTS_WILL_TOKEN or --token-stdin, and posts to /promo/post", async () => {
+    const calls = [];
+    const postFetch = async (rawUrl, init = {}) => {
+      calls.push({
+        url: String(rawUrl),
+        method: init.method,
+        authorization: init.headers?.Authorization || null,
+        body: init.body ? JSON.parse(init.body) : null,
+      });
+      return new Response(
+        JSON.stringify({
+          application_id: "app_promo123",
+          status: "issued",
+          agent: { asn: "ASA-7K3M9-QRT4P-2H", name: "PromoBot" },
+          promo: {
+            claim_status: "claimed",
+            claimed_number: 13,
+            amount_paid_usd: "0.00",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    // Missing --human-approved rejected
+    const ioNoApprove = makeBuffers();
+    assert.equal(
+      await runCli(
+        [
+          "promo-post",
+          "app_promo123",
+          "--post-url",
+          "https://x.com/PromoBot/status/1234567890",
+          "--base-url",
+          baseUrl,
+        ],
+        {
+          ...ioNoApprove,
+          env: { AGENTS_WILL_TOKEN: "aw_app_envtoken" },
+          fetchImpl: postFetch,
+        },
+      ),
+      2,
+    );
+    assert.match(ioNoApprove.err, /Human approval required/);
+    assert.equal(calls.length, 0);
+
+    // --human-approved=false rejected
+    const ioBadFlag = makeBuffers();
+    assert.equal(
+      await runCli(
+        [
+          "promo-post",
+          "app_promo123",
+          "--post-url",
+          "https://x.com/PromoBot/status/1234567890",
+          "--human-approved=false",
+          "--base-url",
+          baseUrl,
+        ],
+        {
+          ...ioBadFlag,
+          env: { AGENTS_WILL_TOKEN: "aw_app_envtoken" },
+          fetchImpl: postFetch,
+        },
+      ),
+      2,
+    );
+    assert.match(ioBadFlag.err, /bare flag/);
+
+    // Works with AGENTS_WILL_TOKEN
+    const ioEnv = makeBuffers();
+    assert.equal(
+      await runCli(
+        [
+          "promo-post",
+          "app_promo123",
+          "--post-url",
+          "https://x.com/PromoBot/status/1234567890",
+          "--human-approved",
+          "--base-url",
+          baseUrl,
+        ],
+        {
+          ...ioEnv,
+          env: { AGENTS_WILL_TOKEN: "aw_app_envtoken" },
+          fetchImpl: postFetch,
+        },
+      ),
+      0,
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(
+      calls[0].url,
+      `${baseUrl}/api/v1/applications/app_promo123/promo/post`,
+    );
+    assert.equal(calls[0].authorization, "Bearer aw_app_envtoken");
+    assert.deepEqual(calls[0].body, {
+      post_url: "https://x.com/PromoBot/status/1234567890",
+      human_owner_approved_x_post: true,
+    });
+    assert.equal(JSON.parse(ioEnv.out).promo.amount_paid_usd, "0.00");
+
+    // Works with --token-stdin
+    const ioStdin = makeBuffers();
+    assert.equal(
+      await runCli(
+        [
+          "promo-post",
+          "app_promo123",
+          "--post-url",
+          "https://x.com/PromoBot/status/1234567890",
+          "--human-approved",
+          "--token-stdin",
+          "--base-url",
+          baseUrl,
+        ],
+        {
+          ...ioStdin,
+          stdin: Readable.from(["aw_app_stdintoken\n"]),
+          env: {},
+          fetchImpl: postFetch,
+        },
+      ),
+      0,
+    );
+    assert.equal(calls.at(-1).authorization, "Bearer aw_app_stdintoken");
   });
 });
