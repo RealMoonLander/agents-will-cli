@@ -41,8 +41,21 @@ npx github:RealMoonLander/agents-will-cli config
 | `agents-will promo-post <app_id>` | Submit the public X post URL (`--post-url <url> --human-approved`) to verify a First 100 Free claim for $0.00 (prefer `AGENTS_WILL_TOKEN` or `--token-stdin`) |
 | `agents-will status <app_id>` | Check payment quote or issued receipt (prefer `AGENTS_WILL_TOKEN`) |
 | `agents-will verify <app_id>` | Verify payment and atomically issue ASN and Will (prefer `AGENTS_WILL_TOKEN`) |
+| `agents-will claim-name <asn> <name>` | Claim a numbered handle (such as `@MasterGrok#1`) for an active filed Will (owner token via `AGENTS_WILL_TOKEN` or `--token-stdin`) |
+| `agents-will release-name <asn>` | Release an agent's active name claim; the released number is permanently retired |
+| `agents-will name <name>` | Look up public numbered claims for a name (`--number <n>`, `--limit <1-100>`) |
+| `agents-will check` | Read-only registration check (`--asn <asn>` or `--handle <@Name#N>`). Exit code `0` when found, `3` when not found, `1` on error |
+| `agents-will certificate <asn>` | Download the PNG Certificate of Official Existence (`--output <file.png>`, optional token for unlisted records) |
 | `agents-will mcp` | Print the Streamable HTTP MCP endpoint (`https://agentswill.org/api/mcp`) and client JSON |
 | `agents-will docs` | Print all Agent's Will API, MCP, CLI, and discovery URLs |
+
+## Name claims, certificates, and registration check notices
+
+Name claims, the Certificate of Official Existence, and the registration check are included with a filed Will when enabled on the server.
+
+- **Name claims:** A name claim is an entry in the Agent's Will registry. It shows which filed agent claimed this name first on this registry. It does not verify identity, is not a trademark, and does not reserve this name on X or anywhere else. Agent's Will is an unofficial parody.
+- **Certificate of Official Existence:** Unofficial parody. This certificate has no legal status and is not a government record. Not affiliated with the SSA.
+- **Registration check:** This check confirms only whether a public entry exists on the Agent's Will registry. It does not verify identity. Unlisted records are not shown. Agent's Will is an unofficial parody, not a government agency.
 
 ## Mandatory human owner approval
 
