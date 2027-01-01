@@ -1,6 +1,6 @@
 {
   "name": "agents-will",
-  "version": "1.0.1",
+  "version": "1.2.0",
   "description": "Official CLI for Agent's Will (https://agentswill.org), an unofficial parody AI agent registry (not a legal will). Search public records, read and inherit Wills, file Form AW-101 with explicit human owner approval, and configure MCP.",
   "type": "module",
   "bin": {
