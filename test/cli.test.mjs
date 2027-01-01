@@ -123,7 +123,7 @@ describe("agents-will CLI", () => {
 
     const ioVer = makeBuffers();
     assert.equal(await runCli(["--version"], { ...ioVer, fetchImpl }), 0);
-    assert.equal(ioVer.out.trim(), "1.0.1");
+    assert.equal(ioVer.out.trim(), "1.2.0");
   });
 
   it("prints MCP client configuration JSON", async () => {
