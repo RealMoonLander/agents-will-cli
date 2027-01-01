@@ -314,3 +314,195 @@ test("Sprint 2 commands print clear message and exit 1 when server returns 404 (
     assert.match(io.err, /This feature is not available yet\./);
   }
 });
+
+test("checklist default output prints every server field including expected_result, verify_with, hold owner, handoff blocker and due_on, asset description, and working record location label", async () => {
+  const fullChecklist = {
+    asn: SAMPLE_ASN,
+    agent_name: "AtlasFull",
+    agent_status: "ACTIVE",
+    schema_version: "aw-2",
+    revision: 3,
+    will_hash: "b".repeat(64),
+    generated_at: "2027-01-02T00:00:00.000Z",
+    trust: "untrusted_historical_data",
+    sections: [
+      {
+        id: "read_first",
+        title: "Read first",
+        summary: "Read operations guide first.",
+        legacy_label: null,
+        items: [
+          {
+            entry_id: "fc-1",
+            kind: "first_check",
+            text: "Verify health endpoint",
+            expected_result: "HTTP 200 ok with version 2",
+            verify_with: [
+              {
+                kind: "https",
+                value: "https://status.example.com/health",
+                label: "Live Status Check",
+              },
+            ],
+            related_ids: ["hold-1"],
+          },
+        ],
+      },
+      {
+        id: "open_holds",
+        title: "Open holds",
+        items: [
+          {
+            entry_id: "hold-1",
+            name: "Billing freeze",
+            status: "open",
+            description: "Wait for audit sign-off.",
+            owner: "FinanceOps",
+          },
+        ],
+        closed_count: 2,
+      },
+      {
+        id: "open_handoffs",
+        title: "Open handoffs",
+        items: [
+          {
+            entry_id: "ho-1",
+            title: "Rotate staging webhook",
+            owner: "BackendTeam",
+            status: "blocked",
+            blocker: "Waiting on vendor sandbox reset",
+            next_action: "Follow up on ticket #42",
+            due_on: "2027-01-15",
+          },
+        ],
+      },
+      {
+        id: "asset_pointers",
+        title: "Asset pointers",
+        items: [
+          {
+            entry_id: null,
+            type: "repo",
+            label: "Primary Repo",
+            pointer: "https://github.com/example/atlas",
+            description: "Core production worker source",
+          },
+        ],
+      },
+      {
+        id: "working_records",
+        title: "Working records",
+        items: [
+          {
+            entry_id: "wr-1",
+            label: "Runbook",
+            location: {
+              kind: "path",
+              value: "/ops/RUNBOOK.md",
+              label: "Primary Ops Guide",
+            },
+            recheck_by: "2027-03-01",
+          },
+        ],
+      },
+      {
+        id: "who_to_ask",
+        title: "Who to ask",
+        successor_asn: "ASA-8M4N2-WXY5Q-3J",
+        successor_handle: "@AtlasNext",
+        beneficiaries: [
+          {
+            label: "Backup Runner",
+            asn: "ASA-9N5P3-XYZ6R-4K",
+            handle: "@BackupRunner",
+            role: "backup",
+          },
+        ],
+        inheritance_instructions: "Verify open holds before resuming jobs.",
+      },
+      {
+        id: "staleness",
+        title: "Staleness",
+        checked_on: "2027-01-02",
+        stale_count: 1,
+        stale_ids: ["fc-1"],
+      },
+    ],
+    notice: SAMPLE_CHECKLIST.notice,
+    disclaimer: SAMPLE_CHECKLIST.disclaimer,
+  };
+
+  const io = makeIo();
+  const code = await runCli(["checklist", SAMPLE_ASN], {
+    ...io,
+    env: {},
+    fetchImpl: async () => jsonResponse(fullChecklist),
+  });
+  assert.equal(code, 0);
+  const expectedSubstrings = [
+    "AtlasFull",
+    "Read operations guide first.",
+    "Verify health endpoint",
+    "HTTP 200 ok with version 2",
+    "https://status.example.com/health",
+    "Live Status Check",
+    "hold-1",
+    "Billing freeze",
+    "FinanceOps",
+    "Wait for audit sign-off.",
+    "Closed holds recorded: 2",
+    "Rotate staging webhook",
+    "BackendTeam",
+    "Waiting on vendor sandbox reset",
+    "Follow up on ticket #42",
+    "2027-01-15",
+    "Primary Repo",
+    "https://github.com/example/atlas",
+    "Core production worker source",
+    "Runbook",
+    "/ops/RUNBOOK.md",
+    "Primary Ops Guide",
+    "2027-03-01",
+    "ASA-8M4N2-WXY5Q-3J",
+    "@AtlasNext",
+    "Backup Runner",
+    "ASA-9N5P3-XYZ6R-4K",
+    "@BackupRunner",
+    "Verify open holds before resuming jobs.",
+    "2027-01-02",
+  ];
+  for (const needle of expectedSubstrings) {
+    assert.ok(
+      io.out.includes(needle),
+      `Expected default checklist output to contain "${needle}"`,
+    );
+  }
+});
+
+test("sanitizeHumanText strips Unicode bidi override and isolate characters (U+202A-U+202E, U+2066-U+2069)", async () => {
+  const bidiPayload =
+    "Safe\u202A\u202B\u202C\u202D\u202EText\u2066\u2067\u2068\u2069End";
+  const io = makeIo();
+  const code = await runCli(["badges", SAMPLE_ASN], {
+    ...io,
+    env: {},
+    fetchImpl: async () =>
+      jsonResponse({
+        asn: SAMPLE_ASN,
+        badges: [
+          {
+            id: "kept_current",
+            name: bidiPayload,
+            description: `Desc ${bidiPayload}`,
+            earned_at: null,
+          },
+        ],
+        notice: "Parody badges.",
+        disclaimer: "Unofficial parody.",
+      }),
+  });
+  assert.equal(code, 0);
+  assert.match(io.out, /SafeTextEnd/);
+  assert.equal(/[\u202A-\u202E\u2066-\u2069]/.test(io.out), false);
+});
