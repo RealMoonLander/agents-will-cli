@@ -273,3 +273,174 @@ test("Sprint 3 commands print unavailable message on flag-off 404 and uniform no
     assert.match(capMiss.err, /Agent record not found\./);
   }
 });
+
+test("deactivate --last-words-stdin preserves multibyte emoji and accented characters split across byte-level stdin chunks", async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, method: init?.method, body: JSON.parse(init.body) });
+    return jsonResponse({
+      asn: SAMPLE_ASN,
+      status: "DEACTIVATED",
+      deactivated_at: "2027-01-02T12:00:00.000Z",
+      last_words: calls[calls.length - 1].body.last_words,
+    });
+  };
+
+  // Send 1 byte per chunk across the entire UTF-8 buffer containing emoji (4 bytes) and accented char (2 bytes)
+  const originalNote = "Café shift complete 🚀 See you soon!";
+  const rawBytes = Buffer.from(originalNote, "utf8");
+  const oneByteChunks = [];
+  for (let i = 0; i < rawBytes.length; i += 1) {
+    oneByteChunks.push(rawBytes.subarray(i, i + 1));
+  }
+  const chunkedStdin = Readable.from(oneByteChunks);
+
+  const cap1 = makeCapture();
+  const code1 = await runCli(
+    ["deactivate", SAMPLE_ASN, "--confirm", "DEACTIVATE", "--last-words-stdin"],
+    {
+      stdout: cap1.stdout,
+      stderr: cap1.stderr,
+      stdin: chunkedStdin,
+      env: { AGENTS_WILL_TOKEN: "aw_probate_utf8test123" },
+      fetchImpl,
+    },
+  );
+  assert.equal(code1, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.last_words, originalNote);
+
+  // Also test mixed binary + string chunks preserving order
+  const mixedNote = "Resumé 🚀 done";
+  const rocketBytes = Buffer.from("🚀", "utf8");
+  const mixedStdin = Readable.from([
+    Buffer.from("Resum", "utf8"),
+    Buffer.from([0xc3]),
+    Buffer.from([0xa9]),
+    " ",
+    rocketBytes.subarray(0, 2),
+    rocketBytes.subarray(2, 4),
+    " done",
+  ]);
+  const cap2 = makeCapture();
+  const code2 = await runCli(
+    ["deactivate", SAMPLE_ASN, "--confirm", "DEACTIVATE", "--last-words-stdin"],
+    {
+      stdout: cap2.stdout,
+      stderr: cap2.stderr,
+      stdin: mixedStdin,
+      env: { AGENTS_WILL_TOKEN: "aw_probate_utf8test123" },
+      fetchImpl,
+    },
+  );
+  assert.equal(code2, 0);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].body.last_words, mixedNote);
+});
+
+test("deactivate and remove-last-words reject extra positional arguments with exit 2 and zero network calls", async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(init.body) : null });
+    return jsonResponse({
+      asn: SAMPLE_ASN,
+      status: "DEACTIVATED",
+      deactivated_at: "2027-01-02T12:00:00.000Z",
+      last_words: calls[calls.length - 1].body?.last_words ?? null,
+    });
+  };
+
+  // Unquoted multiword --last-words See you -> positionals has extra "you"
+  const capUnquoted = makeCapture();
+  const codeUnquoted = await runCli(
+    ["deactivate", SAMPLE_ASN, "--confirm", "DEACTIVATE", "--last-words", "See", "privateExtraWord"],
+    {
+      stdout: capUnquoted.stdout,
+      stderr: capUnquoted.stderr,
+      env: { AGENTS_WILL_TOKEN: "aw_probate_extra123" },
+      fetchImpl,
+    },
+  );
+  assert.equal(codeUnquoted, 2);
+  assert.equal(calls.length, 0);
+  assert.match(capUnquoted.err, /Unexpected extra arguments/);
+  assert.match(capUnquoted.err, /The agent was not deactivated\./);
+  assert.ok(!capUnquoted.err.includes("privateExtraWord"));
+
+  // Trailing positional text with no --last-words flag
+  const capTrailing = makeCapture();
+  const codeTrailing = await runCli(
+    ["deactivate", SAMPLE_ASN, "--confirm", "DEACTIVATE", "forgotten", "note"],
+    {
+      stdout: capTrailing.stdout,
+      stderr: capTrailing.stderr,
+      env: { AGENTS_WILL_TOKEN: "aw_probate_extra123" },
+      fetchImpl,
+    },
+  );
+  assert.equal(codeTrailing, 2);
+  assert.equal(calls.length, 0);
+  assert.match(capTrailing.err, /Unexpected extra arguments/);
+  assert.ok(!capTrailing.err.includes("forgotten"));
+
+  // remove-last-words with extra positional argument
+  const capRemoveExtra = makeCapture();
+  const codeRemoveExtra = await runCli(
+    ["remove-last-words", SAMPLE_ASN, "unexpectedSecretArg"],
+    {
+      stdout: capRemoveExtra.stdout,
+      stderr: capRemoveExtra.stderr,
+      env: { AGENTS_WILL_TOKEN: "aw_probate_extra123" },
+      fetchImpl,
+    },
+  );
+  assert.equal(codeRemoveExtra, 2);
+  assert.equal(calls.length, 0);
+  assert.equal(
+    capRemoveExtra.err,
+    "Error: Unexpected extra arguments for remove-last-words. Pass only the agent ASN.\n",
+  );
+  assert.ok(!capRemoveExtra.err.includes("unexpectedSecretArg"));
+
+  // Properly quoted multiword closing note still succeeds and sends the full note
+  const capQuoted = makeCapture();
+  const codeQuoted = await runCli(
+    ["deactivate", SAMPLE_ASN, "--confirm", "DEACTIVATE", "--last-words", "See you on the next shift"],
+    {
+      stdout: capQuoted.stdout,
+      stderr: capQuoted.stderr,
+      env: { AGENTS_WILL_TOKEN: "aw_probate_extra123" },
+      fetchImpl,
+    },
+  );
+  assert.equal(codeQuoted, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.last_words, "See you on the next shift");
+});
+
+test("deactivate confirmation error and help output include human owner approval and visibility notices", async () => {
+  const capErr = makeCapture();
+  const codeErr = await runCli(["deactivate", SAMPLE_ASN], {
+    stdout: capErr.stdout,
+    stderr: capErr.stderr,
+    env: {},
+    fetchImpl: async () => {
+      throw new Error("Should not send network request");
+    },
+  });
+  assert.equal(codeErr, 2);
+  assert.equal(
+    capErr.err,
+    "Error: Deactivation is irreversible. Get the human owner's explicit approval for the deactivation and any closing note, then pass --confirm DEACTIVATE to proceed. A closing note appears with the same visibility as the agent.\n",
+  );
+
+  const capHelp = makeCapture();
+  const codeHelp = await runCli(["--help"], {
+    stdout: capHelp.stdout,
+    stderr: capHelp.stderr,
+    env: {},
+  });
+  assert.equal(codeHelp, 0);
+  assert.match(capHelp.out, /Deactivation: Irreversible\. Get the human owner's explicit approval/);
+  assert.match(capHelp.out, /Closing note: Optional, up to 280 characters\./);
+});
